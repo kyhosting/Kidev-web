@@ -66,7 +66,6 @@ export default function TerminalPage() {
     });
 
     let currentDir = "";
-    let isInstalling = false;
 
     socket.on("terminal:dir", (dir: string) => {
       currentDir = dir;
@@ -74,18 +73,10 @@ export default function TerminalPage() {
 
     socket.on("terminal:output", (data: string) => {
       term.write(data);
-      // Only write prompt if not installing
-      if (!isInstalling) {
-        writePrompt();
-      }
     });
 
-    socket.on("terminal:installing", (installing: boolean) => {
-      isInstalling = installing;
-      if (!installing) {
-        // Write prompt when installation completes
-        writePrompt();
-      }
+    socket.on("terminal:done", () => {
+      writePrompt();
     });
 
     socket.on("terminal:clear", () => {
