@@ -395,7 +395,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     let currentDir = '';
 
     // Whitelist of safe commands
-    const ALLOWED_COMMANDS = ['ls', 'pwd', 'whoami', 'date', 'echo', 'cat', 'head', 'tail', 'grep', 'git', 'mkdir', 'cd', 'node', 'npm', 'npm install', 'npm start'];
+    const ALLOWED_COMMANDS = ['ls', 'pwd', 'whoami', 'date', 'echo', 'cat', 'head', 'tail', 'grep', 'git', 'mkdir', 'cd', 'node', 'npm', 'npm install', 'npm start', 'install'];
 
     socket.on("terminal:input", async (data: string) => {
       const command = data.trim();
@@ -416,6 +416,52 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       if (cmd === 'help') {
         socket.emit("terminal:output", `\r\nAvailable commands: ${ALLOWED_COMMANDS.join(', ')}, clear, help\r\n`);
+        return;
+      }
+
+      // Handle install command - run npm install in current directory
+      if (cmd === 'install') {
+        socket.emit("terminal:output", `\r\n`);
+        const { execFile } = await import('child_process');
+        
+        const botPath = path.join(ALLOWED_DIR, currentDir);
+        
+        // Check if package.json exists
+        const pkgPath = path.join(botPath, "package.json");
+        const hasPkg = await fs.stat(pkgPath).then(() => true).catch(() => false);
+        
+        if (!hasPkg) {
+          socket.emit("terminal:output", `bash: npm: No package.json found in current directory\r\n`);
+          return;
+        }
+
+        // Run npm install with real-time output
+        const child = execFile('npm', ['install'], {
+          cwd: botPath,
+          maxBuffer: 10 * 1024 * 1024,
+          timeout: 300000
+        });
+
+        child.stdout?.on('data', (data) => {
+          socket.emit("terminal:output", data.toString());
+        });
+
+        child.stderr?.on('data', (data) => {
+          socket.emit("terminal:output", data.toString());
+        });
+
+        child.on('close', (code) => {
+          if (code === 0) {
+            socket.emit("terminal:output", `\r\n`);
+          } else {
+            socket.emit("terminal:output", `bash: npm: installation failed (exit code: ${code})\r\n`);
+          }
+        });
+
+        child.on('error', (error) => {
+          socket.emit("terminal:output", `bash: npm: ${error.message}\r\n`);
+        });
+
         return;
       }
 
