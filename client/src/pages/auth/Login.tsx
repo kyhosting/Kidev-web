@@ -1,22 +1,53 @@
-import { useState } from "react";
+import { useState, FormEvent } from "react";
 import { NeonCard } from "@/components/ui/neon-card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useLocation } from "wouter";
 import { Terminal, Lock, User } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
 
 export default function Login() {
   const [_, setLocation] = useLocation();
   const [isLoading, setIsLoading] = useState(false);
+  const [username, setUsername] = useState("admin");
+  const [password, setPassword] = useState("server123");
+  const { toast } = useToast();
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
-    // Simulate login delay
-    setTimeout(() => {
+
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        toast({
+          title: "Authentication successful",
+          description: "Welcome to KIFZLDEV SERVER PANEL",
+        });
+        setLocation("/dashboard");
+      } else {
+        toast({
+          title: "Authentication failed",
+          description: data.message || "Invalid credentials",
+          variant: "destructive",
+        });
+      }
+    } catch (error) {
+      toast({
+        title: "Connection error",
+        description: "Failed to connect to server",
+        variant: "destructive",
+      });
+    } finally {
       setIsLoading(false);
-      setLocation("/dashboard");
-    }, 1000);
+    }
   };
 
   return (
@@ -39,9 +70,12 @@ export default function Login() {
             <div className="relative">
               <User className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
               <Input 
+                data-testid="input-username"
                 placeholder="Username" 
                 className="bg-background/50 pl-9 border-primary/20 focus-visible:ring-primary/50" 
-                defaultValue="admin"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                required
               />
             </div>
           </div>
@@ -49,15 +83,19 @@ export default function Login() {
             <div className="relative">
               <Lock className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
               <Input 
+                data-testid="input-password"
                 type="password" 
                 placeholder="Password" 
                 className="bg-background/50 pl-9 border-primary/20 focus-visible:ring-primary/50" 
-                defaultValue="server123"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
               />
             </div>
           </div>
           
           <Button 
+            data-testid="button-login"
             type="submit" 
             className="w-full bg-primary text-primary-foreground hover:bg-primary/90 shadow-[0_0_15px_rgba(0,229,255,0.3)]"
             disabled={isLoading}
