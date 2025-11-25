@@ -12,7 +12,6 @@ import FileManager from "@/pages/files/FileManager";
 import Deployment from "@/pages/deployment/Deployment";
 import System from "@/pages/system/System";
 import Logs from "@/pages/logs/Logs";
-import Install from "@/pages/setup/Install";
 
 function Router() {
   return (
@@ -24,7 +23,6 @@ function Router() {
       <Route path="/deployment" component={Deployment} />
       <Route path="/system" component={System} />
       <Route path="/logs" component={Logs} />
-      <Route path="/setup" component={Install} />
       <Route component={NotFound} />
     </Switch>
   );
