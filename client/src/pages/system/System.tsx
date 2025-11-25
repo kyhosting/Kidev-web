@@ -1,11 +1,40 @@
+import { useEffect, useState } from "react";
 import { Layout } from "@/components/layout/Layout";
 import { NeonCard } from "@/components/ui/neon-card";
-import { MOCK_PROCESSES } from "@/lib/mockData";
 import { Button } from "@/components/ui/button";
 import { Play, Square, RotateCw, Cpu, Rocket } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 
+interface Process {
+  pid: number;
+  name: string;
+  status: string;
+  cpu: string;
+  mem: string;
+}
+
 export default function System() {
+  const [processes, setProcesses] = useState<Process[]>([]);
+
+  useEffect(() => {
+    const fetchProcesses = async () => {
+      try {
+        const response = await fetch("/api/system/processes");
+        if (response.ok) {
+          const data = await response.json();
+          setProcesses(data);
+        }
+      } catch (error) {
+        console.error("Failed to fetch processes:", error);
+      }
+    };
+
+    fetchProcesses();
+    const interval = setInterval(fetchProcesses, 5000);
+
+    return () => clearInterval(interval);
+  }, []);
+
   return (
     <Layout>
       <div className="mb-8">
@@ -17,7 +46,12 @@ export default function System() {
         <NeonCard glow>
             <div className="mb-4 flex items-center justify-between">
                 <h3 className="text-lg font-medium">Active Processes</h3>
-                <Button size="sm" variant="outline" className="border-primary/20 hover:bg-primary/10 hover:text-primary">
+                <Button 
+                  size="sm" 
+                  variant="outline" 
+                  className="border-primary/20 hover:bg-primary/10 hover:text-primary"
+                  data-testid="button-refresh"
+                >
                     <RotateCw className="mr-2 h-4 w-4" /> Refresh
                 </Button>
             </div>
@@ -35,8 +69,8 @@ export default function System() {
                         </tr>
                     </thead>
                     <tbody>
-                        {MOCK_PROCESSES.map((proc) => (
-                            <tr key={proc.pid} className="border-b border-border last:border-0 hover:bg-muted/20">
+                        {processes.map((proc) => (
+                            <tr key={proc.pid} className="border-b border-border last:border-0 hover:bg-muted/20" data-testid={`row-process-${proc.pid}`}>
                                 <td className="p-4 font-mono text-muted-foreground">{proc.pid}</td>
                                 <td className="p-4 font-medium">{proc.name}</td>
                                 <td className="p-4">
