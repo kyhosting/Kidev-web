@@ -1,10 +1,9 @@
-import { Zap, Terminal, Folder, Rocket, Activity, FileText, Download, LogOut } from "lucide-react";
+import { Zap, Terminal, Folder, Rocket, Activity, FileText, LogOut } from "lucide-react";
 
 export const MENU_ITEMS = [
   { icon: Zap, label: "Dashboard", path: "/dashboard" },
   { icon: Terminal, label: "Terminal", path: "/terminal" },
   { icon: Folder, label: "File Manager", path: "/files" },
-  { icon: Download, label: "Setup", path: "/setup" },
   { icon: Rocket, label: "Deployment", path: "/deployment" },
   { icon: Activity, label: "System", path: "/system" },
   { icon: FileText, label: "Logs", path: "/logs" },
