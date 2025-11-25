@@ -22,6 +22,7 @@ export default function Login() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }),
+        credentials: "include", // Important: send cookies
       });
 
       const data = await response.json();
@@ -31,13 +32,15 @@ export default function Login() {
           title: "Authentication successful",
           description: "Welcome to KIFZLDEV SERVER PANEL",
         });
-        setLocation("/dashboard");
+        // Hard redirect to ensure session is recognized
+        window.location.href = "/dashboard";
       } else {
         toast({
           title: "Authentication failed",
           description: data.message || "Invalid credentials",
           variant: "destructive",
         });
+        setIsLoading(false);
       }
     } catch (error) {
       toast({
@@ -45,7 +48,6 @@ export default function Login() {
         description: "Failed to connect to server",
         variant: "destructive",
       });
-    } finally {
       setIsLoading(false);
     }
   };

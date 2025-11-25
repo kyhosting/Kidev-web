@@ -3,6 +3,7 @@ import { Layout } from "@/components/layout/Layout";
 import { NeonCard } from "@/components/ui/neon-card";
 import { Cpu, HardDrive, Zap, Activity } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
+import { useLocation } from "wouter";
 
 const data = [
   { name: '00:00', cpu: 40, ram: 24 },
@@ -29,6 +30,7 @@ interface SystemStats {
 }
 
 export default function Dashboard() {
+  const [_, setLocation] = useLocation();
   const [stats, setStats] = useState<SystemStats>({
     cpu: 0,
     ram: 0,
@@ -39,14 +41,36 @@ export default function Dashboard() {
     uptime: "0h 0m",
     network: { up: "0 MB/s", down: "0 MB/s" }
   });
+  const [isAuthenticated, setIsAuthenticated] = useState(true);
 
   useEffect(() => {
+    // Check authentication
+    const checkAuth = async () => {
+      try {
+        const response = await fetch("/api/auth/me", {
+          credentials: "include",
+        });
+        if (!response.ok) {
+          setIsAuthenticated(false);
+          setLocation("/");
+        }
+      } catch (error) {
+        console.error("Auth check failed:", error);
+      }
+    };
+
+    checkAuth();
+
     const fetchStats = async () => {
       try {
-        const response = await fetch("/api/system/stats");
+        const response = await fetch("/api/system/stats", {
+          credentials: "include",
+        });
         if (response.ok) {
           const data = await response.json();
           setStats(data);
+        } else if (response.status === 401) {
+          setLocation("/");
         }
       } catch (error) {
         console.error("Failed to fetch system stats:", error);
@@ -57,7 +81,11 @@ export default function Dashboard() {
     const interval = setInterval(fetchStats, 3000); // Update every 3 seconds
 
     return () => clearInterval(interval);
-  }, []);
+  }, [setLocation]);
+
+  if (!isAuthenticated) {
+    return null; // Redirect happening
+  }
 
   return (
     <Layout>
