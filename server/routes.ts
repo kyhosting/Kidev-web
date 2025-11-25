@@ -391,40 +391,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Calculate working directory
       const cwd = path.join(ALLOWED_DIR, currentDir);
 
-      // Execute ALL commands with real-time streaming output
-      const { execFile } = await import('child_process');
-      
+      // Execute ALL commands with proper output handling
       socket.emit("terminal:output", `\r\n`);
       
-      const timeout = (cmd === 'npm' || cmd === 'node' || cmd === 'git') ? 60000 : 10000;
-      const child = execFile(cmd, args, {
+      const timeout = (cmd === 'npm' || cmd === 'node' || cmd === 'git') ? 300000 : 30000;
+      
+      exec(command, {
         cwd: cwd,
         maxBuffer: 10 * 1024 * 1024,
-        timeout: timeout,
-        shell: true
-      });
-
-      let hasOutput = false;
-
-      child.stdout?.on('data', (data) => {
-        hasOutput = true;
-        socket.emit("terminal:output", data.toString());
-      });
-
-      child.stderr?.on('data', (data) => {
-        hasOutput = true;
-        socket.emit("terminal:output", data.toString());
-      });
-
-      child.on('close', (code) => {
-        if (code !== 0 && !hasOutput) {
-          socket.emit("terminal:output", `bash: ${cmd}: command failed (exit code: ${code})\r\n`);
+        timeout: timeout
+      }, (error, stdout, stderr) => {
+        // Output stdout first
+        if (stdout) {
+          socket.emit("terminal:output", stdout);
         }
-        socket.emit("terminal:done");
-      });
-
-      child.on('error', (error) => {
-        socket.emit("terminal:output", `bash: ${cmd}: ${error.message}\r\n`);
+        // Then stderr (only if no stdout to avoid duplication)
+        if (stderr && !stdout) {
+          socket.emit("terminal:output", stderr);
+        }
+        // Error handling
+        if (error && !stdout && !stderr) {
+          socket.emit("terminal:output", `bash: ${cmd}: ${error.message}\r\n`);
+        }
         socket.emit("terminal:done");
       });
     });
