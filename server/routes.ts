@@ -1,15 +1,384 @@
-import type { Express } from "express";
+import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "http";
+import { Server as SocketIOServer } from "socket.io";
+import session from "express-session";
 import { storage } from "./storage";
+import { insertUserSchema } from "@shared/schema";
+import os from "os";
+import { exec } from "child_process";
+import { promisify } from "util";
+import fs from "fs/promises";
+import path from "path";
+
+const execAsync = promisify(exec);
+
+// Session middleware
+declare module 'express-session' {
+  interface SessionData {
+    userId?: string;
+    username?: string;
+  }
+}
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
-
-  // use storage to perform CRUD operations on the storage interface
-  // e.g. storage.insertUser(user) or storage.getUserByUsername(username)
-
   const httpServer = createServer(app);
+  
+  // WebSocket setup
+  const io = new SocketIOServer(httpServer, {
+    cors: {
+      origin: "*",
+      methods: ["GET", "POST"]
+    }
+  });
+
+  // Session configuration
+  app.use(
+    session({
+      secret: process.env.SESSION_SECRET || "kifzldev-secret-key-change-in-production",
+      resave: false,
+      saveUninitialized: false,
+      cookie: {
+        secure: false, // set to true in production with HTTPS
+        httpOnly: true,
+        maxAge: 24 * 60 * 60 * 1000, // 24 hours
+      },
+    })
+  );
+
+  // Auth middleware
+  const requireAuth = (req: Request, res: Response, next: any) => {
+    if (!req.session?.userId) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+    next();
+  };
+
+  // ============ AUTH ROUTES ============
+  app.post("/api/auth/login", async (req: Request, res: Response) => {
+    try {
+      const { username, password } = req.body;
+      
+      const user = await storage.getUserByUsername(username);
+      if (!user) {
+        return res.status(401).json({ message: "Invalid credentials" });
+      }
+
+      const isValid = await storage.validatePassword(password, user.password);
+      if (!isValid) {
+        return res.status(401).json({ message: "Invalid credentials" });
+      }
+
+      req.session.userId = user.id;
+      req.session.username = user.username;
+
+      res.json({ 
+        success: true, 
+        user: { id: user.id, username: user.username } 
+      });
+    } catch (error) {
+      res.status(500).json({ message: "Login failed" });
+    }
+  });
+
+  app.post("/api/auth/logout", (req: Request, res: Response) => {
+    req.session.destroy((err) => {
+      if (err) {
+        return res.status(500).json({ message: "Logout failed" });
+      }
+      res.json({ success: true });
+    });
+  });
+
+  app.get("/api/auth/me", requireAuth, (req: Request, res: Response) => {
+    res.json({
+      id: req.session.userId,
+      username: req.session.username,
+    });
+  });
+
+  // ============ SYSTEM STATS ROUTES ============
+  app.get("/api/system/stats", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const cpus = os.cpus();
+      const totalMem = os.totalmem();
+      const freeMem = os.freemem();
+      const usedMem = totalMem - freeMem;
+
+      // CPU usage calculation (simplified)
+      const cpuUsage = cpus.reduce((acc, cpu) => {
+        const total = Object.values(cpu.times).reduce((a, b) => a + b, 0);
+        const idle = cpu.times.idle;
+        return acc + ((total - idle) / total) * 100;
+      }, 0) / cpus.length;
+
+      const stats = {
+        cpu: Math.round(cpuUsage),
+        ram: Math.round((usedMem / totalMem) * 100),
+        ramUsed: (usedMem / (1024 ** 3)).toFixed(2), // GB
+        ramTotal: (totalMem / (1024 ** 3)).toFixed(2), // GB
+        disk: 28, // Mock - actual disk monitoring needs additional libraries
+        diskFree: "120 GB",
+        uptime: formatUptime(os.uptime()),
+        network: {
+          up: "1.2 MB/s", // Mock
+          down: "4.5 MB/s" // Mock
+        }
+      };
+
+      res.json(stats);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch system stats" });
+    }
+  });
+
+  app.get("/api/system/processes", requireAuth, async (req: Request, res: Response) => {
+    try {
+      // Get process list - platform specific
+      let processes: any[] = [];
+      
+      if (process.platform === 'linux' || process.platform === 'darwin') {
+        try {
+          const { stdout } = await execAsync('ps aux --sort=-%cpu | head -20');
+          const lines = stdout.split('\n').slice(1).filter(line => line.trim());
+          
+          processes = lines.map((line, idx) => {
+            const parts = line.trim().split(/\s+/);
+            return {
+              pid: parseInt(parts[1]) || (1000 + idx),
+              name: parts.slice(10).join(' ') || 'process',
+              status: 'running',
+              cpu: parts[2] + '%',
+              mem: (parseFloat(parts[3]) * os.totalmem() / 100 / (1024 ** 2)).toFixed(0) + ' MB'
+            };
+          }).slice(0, 10);
+        } catch (e) {
+          // Fallback to mock data
+          processes = getMockProcesses();
+        }
+      } else {
+        processes = getMockProcesses();
+      }
+
+      res.json(processes);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch processes" });
+    }
+  });
+
+  // ============ FILE MANAGER ROUTES ============
+  const BASE_DIR = process.cwd();
+  const ALLOWED_DIR = path.join(BASE_DIR, 'workspace'); // Restrict to workspace folder
+
+  // Ensure workspace exists
+  try {
+    await fs.mkdir(ALLOWED_DIR, { recursive: true });
+  } catch (e) {}
+
+  app.get("/api/files", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const requestedPath = (req.query.path as string) || '';
+      const fullPath = path.join(ALLOWED_DIR, requestedPath);
+
+      // Security: prevent path traversal
+      if (!fullPath.startsWith(ALLOWED_DIR)) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      const items = await fs.readdir(fullPath, { withFileTypes: true });
+      const files = await Promise.all(
+        items.map(async (item) => {
+          const itemPath = path.join(fullPath, item.name);
+          const stats = await fs.stat(itemPath);
+          return {
+            name: item.name,
+            type: item.isDirectory() ? 'folder' : 'file',
+            size: item.isDirectory() ? '-' : formatBytes(stats.size),
+            path: path.join(requestedPath, item.name),
+          };
+        })
+      );
+
+      res.json({ files, currentPath: requestedPath });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to list files" });
+    }
+  });
+
+  app.get("/api/files/read", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const filePath = req.query.path as string;
+      if (!filePath) {
+        return res.status(400).json({ message: "Path required" });
+      }
+
+      const fullPath = path.join(ALLOWED_DIR, filePath);
+      if (!fullPath.startsWith(ALLOWED_DIR)) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      const content = await fs.readFile(fullPath, 'utf-8');
+      res.json({ content });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to read file" });
+    }
+  });
+
+  app.post("/api/files/write", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const { path: filePath, content } = req.body;
+      if (!filePath) {
+        return res.status(400).json({ message: "Path required" });
+      }
+
+      const fullPath = path.join(ALLOWED_DIR, filePath);
+      if (!fullPath.startsWith(ALLOWED_DIR)) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      await fs.writeFile(fullPath, content, 'utf-8');
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to write file" });
+    }
+  });
+
+  app.delete("/api/files/delete", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const filePath = req.query.path as string;
+      if (!filePath) {
+        return res.status(400).json({ message: "Path required" });
+      }
+
+      const fullPath = path.join(ALLOWED_DIR, filePath);
+      if (!fullPath.startsWith(ALLOWED_DIR)) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      const stats = await fs.stat(fullPath);
+      if (stats.isDirectory()) {
+        await fs.rmdir(fullPath, { recursive: true });
+      } else {
+        await fs.unlink(fullPath);
+      }
+
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to delete file" });
+    }
+  });
+
+  // ============ LOGS ROUTES ============
+  const logs: string[] = [
+    "[2025-11-25 10:15:22] INFO: Server started on port 5000",
+    "[2025-11-25 10:15:23] INFO: Connected to session store",
+  ];
+
+  app.get("/api/logs", requireAuth, (req: Request, res: Response) => {
+    res.json({ logs });
+  });
+
+  // ============ WEBSOCKET TERMINAL ============
+  io.on("connection", (socket) => {
+    console.log("Terminal client connected");
+
+    // Whitelist of safe commands
+    const ALLOWED_COMMANDS = ['ls', 'pwd', 'whoami', 'date', 'echo', 'cat', 'head', 'tail', 'grep'];
+
+    socket.on("terminal:input", async (data: string) => {
+      const command = data.trim();
+      
+      if (!command) {
+        socket.emit("terminal:output", "\r\n");
+        return;
+      }
+
+      // Parse command
+      const [cmd, ...args] = command.split(' ');
+      
+      // Special commands
+      if (cmd === 'clear') {
+        socket.emit("terminal:clear");
+        return;
+      }
+
+      if (cmd === 'help') {
+        socket.emit("terminal:output", `\r\nAvailable commands: ${ALLOWED_COMMANDS.join(', ')}, clear, help\r\n`);
+        return;
+      }
+
+      // Check if command is allowed
+      if (!ALLOWED_COMMANDS.includes(cmd)) {
+        socket.emit("terminal:output", `\r\nbash: ${cmd}: command not found\r\n`);
+        return;
+      }
+
+      // Execute command
+      try {
+        const { stdout, stderr } = await execAsync(command, {
+          cwd: ALLOWED_DIR,
+          timeout: 5000,
+          maxBuffer: 1024 * 1024
+        });
+        
+        if (stdout) {
+          socket.emit("terminal:output", `\r\n${stdout}`);
+        }
+        if (stderr) {
+          socket.emit("terminal:output", `\r\n${stderr}`);
+        }
+      } catch (error: any) {
+        socket.emit("terminal:output", `\r\nbash: ${cmd}: ${error.message}\r\n`);
+      }
+    });
+
+    socket.on("disconnect", () => {
+      console.log("Terminal client disconnected");
+    });
+  });
+
+  // Broadcast logs via WebSocket  
+  io.of('/').on("connection", (socket) => {
+    socket.on("logs:subscribe", () => {
+      // Send initial logs
+      socket.emit("logs:data", logs);
+      
+      // Simulate new logs
+      const interval = setInterval(() => {
+        const newLog = `[${new Date().toISOString().replace('T', ' ').slice(0, 19)}] INFO: Heartbeat check passed`;
+        logs.push(newLog);
+        if (logs.length > 100) logs.shift(); // Keep last 100 logs
+        socket.emit("logs:new", newLog);
+      }, 10000); // Every 10 seconds
+
+      socket.on("disconnect", () => {
+        clearInterval(interval);
+      });
+    });
+  });
 
   return httpServer;
+}
+
+// Helper functions
+function formatUptime(seconds: number): string {
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  return `${days}d ${hours}h ${minutes}m`;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes === 0) return '0 Bytes';
+  const k = 1024;
+  const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
+}
+
+function getMockProcesses() {
+  return [
+    { pid: 1245, name: "node server/index.js", status: "running", cpu: "12.5%", mem: "145 MB" },
+    { pid: 892, name: "vite dev --port 5000", status: "running", cpu: "8.2%", mem: "95 MB" },
+    { pid: 2341, name: "tsx watch server", status: "sleeping", cpu: "0.1%", mem: "12 MB" },
+  ];
 }

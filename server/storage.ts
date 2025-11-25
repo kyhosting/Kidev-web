@@ -1,38 +1,50 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
+import type { InsertUser, User } from "@shared/schema";
+import bcrypt from "bcryptjs";
 
-// modify the interface with any CRUD methods
-// you might need
+// In-memory storage untuk demo (production gunakan database)
+const users: Map<string, User> = new Map();
+
+// Seed default user
+const seedDefaultUser = async () => {
+  const defaultUsername = "admin";
+  if (!users.has(defaultUsername)) {
+    const hashedPassword = await bcrypt.hash("server123", 10);
+    const defaultUser: User = {
+      id: "default-admin-id",
+      username: defaultUsername,
+      password: hashedPassword,
+    };
+    users.set(defaultUsername, defaultUser);
+  }
+};
+
+seedDefaultUser();
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
+  validatePassword(password: string, hash: string): Promise<boolean>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
-  }
-
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
-  }
-
+class MemoryStorage implements IStorage {
   async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+    return users.get(username);
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async createUser(user: InsertUser): Promise<User> {
+    const hashedPassword = await bcrypt.hash(user.password, 10);
+    const newUser: User = {
+      id: `user-${Date.now()}`,
+      username: user.username,
+      password: hashedPassword,
+    };
+    users.set(user.username, newUser);
+    return newUser;
+  }
+
+  async validatePassword(password: string, hash: string): Promise<boolean> {
+    return bcrypt.compare(password, hash);
   }
 }
 
-export const storage = new MemStorage();
+export const storage: IStorage = new MemoryStorage();
