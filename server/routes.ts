@@ -281,6 +281,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   io.on("connection", (socket) => {
     console.log("Terminal client connected");
 
+    // Track current directory per socket connection
+    let currentDir = '';
+
     // Whitelist of safe commands
     const ALLOWED_COMMANDS = ['ls', 'pwd', 'whoami', 'date', 'echo', 'cat', 'head', 'tail', 'grep', 'git', 'mkdir', 'cd', 'node', 'npm', 'npm install', 'npm start'];
 
@@ -306,17 +309,67 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return;
       }
 
+      // Handle cd command specially
+      if (cmd === 'cd') {
+        try {
+          const target = args[0] || '';
+          let newPath = currentDir;
+
+          if (!target || target === '~') {
+            newPath = '';
+          } else if (target === '..') {
+            const parts = currentDir.split('/').filter(p => p);
+            parts.pop();
+            newPath = parts.join('/');
+          } else if (target.startsWith('/')) {
+            // Absolute path not allowed for security
+            socket.emit("terminal:output", `\r\nbash: cd: ${target}: Permission denied\r\n`);
+            return;
+          } else {
+            // Relative path
+            if (currentDir) {
+              newPath = `${currentDir}/${target}`;
+            } else {
+              newPath = target;
+            }
+          }
+
+          // Verify directory exists
+          const fullPath = path.join(ALLOWED_DIR, newPath);
+          if (!fullPath.startsWith(ALLOWED_DIR)) {
+            socket.emit("terminal:output", `\r\nbash: cd: ${target}: Permission denied\r\n`);
+            return;
+          }
+
+          const stats = await fs.stat(fullPath);
+          if (!stats.isDirectory()) {
+            socket.emit("terminal:output", `\r\nbash: cd: ${target}: Not a directory\r\n`);
+            return;
+          }
+
+          currentDir = newPath;
+          socket.emit("terminal:output", `\r\n`);
+          return;
+        } catch (error: any) {
+          socket.emit("terminal:output", `\r\nbash: cd: ${args[0]}: No such file or directory\r\n`);
+          return;
+        }
+      }
+
       // Check if command is allowed
       if (!ALLOWED_COMMANDS.includes(cmd)) {
         socket.emit("terminal:output", `\r\nbash: ${cmd}: command not found\r\n`);
         return;
       }
 
+      // Calculate working directory
+      const cwd = path.join(ALLOWED_DIR, currentDir);
+
       // Execute command with longer timeout for npm/node operations
       try {
         const timeout = (cmd === 'npm' || cmd === 'node') ? 60000 : 10000;
         const { stdout, stderr } = await execAsync(command, {
-          cwd: ALLOWED_DIR,
+          cwd: cwd,
           timeout: timeout,
           maxBuffer: 5 * 1024 * 1024
         } as any);
