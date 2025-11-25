@@ -282,7 +282,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     console.log("Terminal client connected");
 
     // Whitelist of safe commands
-    const ALLOWED_COMMANDS = ['ls', 'pwd', 'whoami', 'date', 'echo', 'cat', 'head', 'tail', 'grep', 'git', 'mkdir', 'cd'];
+    const ALLOWED_COMMANDS = ['ls', 'pwd', 'whoami', 'date', 'echo', 'cat', 'head', 'tail', 'grep', 'git', 'mkdir', 'cd', 'node', 'npm', 'npm install', 'npm start'];
 
     socket.on("terminal:input", async (data: string) => {
       const command = data.trim();
@@ -312,22 +312,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return;
       }
 
-      // Execute command
+      // Execute command with longer timeout for npm/node operations
       try {
+        const timeout = (cmd === 'npm' || cmd === 'node') ? 60000 : 10000;
         const { stdout, stderr } = await execAsync(command, {
           cwd: ALLOWED_DIR,
-          timeout: 5000,
-          maxBuffer: 1024 * 1024
-        });
+          timeout: timeout,
+          maxBuffer: 5 * 1024 * 1024
+        } as any);
         
         if (stdout) {
           socket.emit("terminal:output", `\r\n${stdout}`);
         }
-        if (stderr) {
+        if (stderr && !stdout) {
           socket.emit("terminal:output", `\r\n${stderr}`);
         }
+        // Emit success indicator
+        socket.emit("terminal:output", `\r\n`);
       } catch (error: any) {
-        socket.emit("terminal:output", `\r\nbash: ${cmd}: ${error.message}\r\n`);
+        // Better error handling - check if command executed partially
+        if (error.stdout) {
+          socket.emit("terminal:output", `\r\n${error.stdout}`);
+        }
+        if (error.stderr) {
+          socket.emit("terminal:output", `\r\n${error.stderr}`);
+        }
+        if (!error.stdout && !error.stderr) {
+          socket.emit("terminal:output", `\r\nbash: ${cmd}: ${error.message}\r\n`);
+        }
       }
     });
 
