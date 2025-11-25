@@ -65,9 +65,15 @@ export default function TerminalPage() {
       writePrompt();
     });
 
+    let currentDir = "";
+
     socket.on("terminal:output", (data: string) => {
       term.write(data);
       writePrompt();
+    });
+
+    socket.on("terminal:dir", (dir: string) => {
+      currentDir = dir;
     });
 
     socket.on("terminal:clear", () => {
@@ -80,7 +86,8 @@ export default function TerminalPage() {
     });
 
     const writePrompt = () => {
-      term.write(`\r\n\x1b[1;32madmin@kifzldev\x1b[0m:\x1b[1;34m~\x1b[0m$ `);
+      const displayDir = currentDir ? currentDir : "~";
+      term.write(`\r\n\x1b[1;32madmin@kifzldev\x1b[0m:\x1b[1;34m${displayDir}\x1b[0m$ `);
     };
 
     let currentLine = "";

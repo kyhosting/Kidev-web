@@ -410,6 +410,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
           currentDir = newPath;
           socket.emit("terminal:output", `\r\n`);
+          // Send current directory to frontend
+          socket.emit("terminal:dir", currentDir);
           return;
         } catch (error: any) {
           socket.emit("terminal:output", `\r\nbash: cd: ${args[0]}: No such file or directory\r\n`);
