@@ -286,7 +286,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     let currentDir = '';
 
     // Whitelist of safe commands
-    const ALLOWED_COMMANDS = ['ls', 'pwd', 'whoami', 'date', 'echo', 'cat', 'head', 'tail', 'grep', 'git', 'mkdir', 'cd', 'node', 'npm', 'npm install', 'npm start', 'install'];
+    const ALLOWED_COMMANDS = ['ls', 'pwd', 'whoami', 'date', 'echo', 'cat', 'head', 'tail', 'grep', 'git', 'mkdir', 'cd', 'node', 'npm', 'npm install', 'npm start'];
 
     socket.on("terminal:input", async (data: string) => {
       const command = data.trim();
@@ -311,55 +311,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return;
       }
 
-      // Handle install command - run npm install in current directory
-      if (cmd === 'install') {
-        socket.emit("terminal:output", `\r\n`);
-        
-        const { execFile } = await import('child_process');
-        
-        const botPath = path.join(ALLOWED_DIR, currentDir);
-        
-        // Check if package.json exists
-        const pkgPath = path.join(botPath, "package.json");
-        const hasPkg = await fs.stat(pkgPath).then(() => true).catch(() => false);
-        
-        if (!hasPkg) {
-          socket.emit("terminal:output", `bash: npm: No package.json found in current directory\r\n`);
-          socket.emit("terminal:done");
-          return;
-        }
-
-        // Run npm install with real-time output
-        const child = execFile('npm', ['install'], {
-          cwd: botPath,
-          maxBuffer: 10 * 1024 * 1024,
-          timeout: 300000
-        });
-
-        child.stdout?.on('data', (data) => {
-          socket.emit("terminal:output", data.toString());
-        });
-
-        child.stderr?.on('data', (data) => {
-          socket.emit("terminal:output", data.toString());
-        });
-
-        child.on('close', (code) => {
-          if (code === 0) {
-            socket.emit("terminal:output", `\r\n`);
-          } else {
-            socket.emit("terminal:output", `bash: npm: installation failed (exit code: ${code})\r\n`);
-          }
-          socket.emit("terminal:done");
-        });
-
-        child.on('error', (error) => {
-          socket.emit("terminal:output", `bash: npm: ${error.message}\r\n`);
-          socket.emit("terminal:done");
-        });
-
-        return;
-      }
 
       // Handle cd command specially
       if (cmd === 'cd') {
@@ -440,71 +391,42 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Calculate working directory
       const cwd = path.join(ALLOWED_DIR, currentDir);
 
-      // Handle npm install separately with streaming output
-      if (cmd === 'npm' && args[0] === 'install') {
-        const { execFile } = await import('child_process');
-        
-        socket.emit("terminal:output", `\r\n`);
-        
-        const child = execFile('npm', ['install'], {
-          cwd: cwd,
-          maxBuffer: 10 * 1024 * 1024,
-          timeout: 300000
-        });
+      // Execute ALL commands with real-time streaming output
+      const { execFile } = await import('child_process');
+      
+      socket.emit("terminal:output", `\r\n`);
+      
+      const timeout = (cmd === 'npm' || cmd === 'node' || cmd === 'git') ? 60000 : 10000;
+      const child = execFile(cmd, args, {
+        cwd: cwd,
+        maxBuffer: 10 * 1024 * 1024,
+        timeout: timeout,
+        shell: true
+      });
 
-        child.stdout?.on('data', (data) => {
-          socket.emit("terminal:output", data.toString());
-        });
+      let hasOutput = false;
 
-        child.stderr?.on('data', (data) => {
-          socket.emit("terminal:output", data.toString());
-        });
+      child.stdout?.on('data', (data) => {
+        hasOutput = true;
+        socket.emit("terminal:output", data.toString());
+      });
 
-        child.on('close', (code) => {
-          if (code !== 0) {
-            socket.emit("terminal:output", `\r\nbash: npm: installation failed (exit code: ${code})\r\n`);
-          }
-          socket.emit("terminal:done");
-        });
+      child.stderr?.on('data', (data) => {
+        hasOutput = true;
+        socket.emit("terminal:output", data.toString());
+      });
 
-        child.on('error', (error) => {
-          socket.emit("terminal:output", `bash: npm: ${error.message}\r\n`);
-          socket.emit("terminal:done");
-        });
-
-        return;
-      }
-
-      // Execute other commands with longer timeout for npm/node operations
-      try {
-        const timeout = (cmd === 'npm' || cmd === 'node') ? 60000 : 10000;
-        const { stdout, stderr } = await execAsync(command, {
-          cwd: cwd,
-          timeout: timeout,
-          maxBuffer: 5 * 1024 * 1024
-        } as any);
-        
-        if (stdout) {
-          socket.emit("terminal:output", `\r\n${stdout}`);
+      child.on('close', (code) => {
+        if (code !== 0 && !hasOutput) {
+          socket.emit("terminal:output", `bash: ${cmd}: command failed (exit code: ${code})\r\n`);
         }
-        if (stderr && !stdout) {
-          socket.emit("terminal:output", `\r\n${stderr}`);
-        }
-        // Emit success indicator
-        socket.emit("terminal:output", `\r\n`);
-      } catch (error: any) {
-        // Better error handling - check if command executed partially
-        if (error.stdout) {
-          socket.emit("terminal:output", `\r\n${error.stdout}`);
-        }
-        if (error.stderr) {
-          socket.emit("terminal:output", `\r\n${error.stderr}`);
-        }
-        if (!error.stdout && !error.stderr) {
-          socket.emit("terminal:output", `\r\nbash: ${cmd}: ${error.message}\r\n`);
-        }
-      }
-      socket.emit("terminal:done");
+        socket.emit("terminal:done");
+      });
+
+      child.on('error', (error) => {
+        socket.emit("terminal:output", `bash: ${cmd}: ${error.message}\r\n`);
+        socket.emit("terminal:done");
+      });
     });
 
     socket.on("disconnect", () => {
