@@ -2,19 +2,19 @@
 
 ## Overview
 
-KIFZLDEV SERVER PANEL v4 is a dark-themed, neon-styled fullstack terminal panel application designed for server management. The application provides a web-based interface for server administration with features including real-time terminal access, file management, deployment automation, system monitoring, and activity logging. The UI follows a dark mode aesthetic with neon accents (cyan, purple, lime) and glassmorphism effects, using the JetBrains Mono and Inter font families.
+KIFZLDEV SERVER PANEL v4 adalah fullstack terminal panel application dark-themed dengan neon aesthetic untuk server management. Menyediakan web-based interface untuk server administration dengan real-time terminal access, file management, deployment automation, system monitoring, dan activity logging.
 
-## Implementation Status
+## ✅ Implementation Status - FULLY FUNCTIONAL
 
-✅ **FULLY FUNCTIONAL** - All core features implemented and tested:
-- User authentication with session management
+**Semua fitur core sudah diimplementasikan dan tested:**
+- User authentication dengan session management
 - Real-time terminal access via WebSocket
-- Live system monitoring (CPU, RAM, Disk)
-- File manager with read/write/delete operations
-- Process monitoring and management
+- Live system monitoring (CPU, RAM, Disk, Processes)
+- File manager dengan read/write/delete operations
+- Process monitoring
 - Real-time log streaming
-- Protected routes with authentication checks
-- Responsive design for mobile/desktop
+- Protected routes dengan authentication checks
+- Responsive design untuk mobile/desktop
 
 ## User Preferences
 
@@ -24,177 +24,176 @@ Preferred communication style: Simple, everyday language.
 
 ### Frontend Architecture
 
-**Framework**: React 18+ with TypeScript, using Vite as the build tool and development server.
+**Framework**: React 18+ dengan TypeScript, Vite build tool
 
-**UI Component Library**: Radix UI primitives with custom shadcn/ui components styled using Tailwind CSS v4. The design system emphasizes a dark mode theme with neon color accents and glassmorphism effects.
+**UI Library**: Radix UI + shadcn/ui + Tailwind CSS v4
+- Dark mode dengan neon color scheme
+- Cyan (#00e5ff), Purple (#ff2d95), Lime (#a6ff00)
+- Glassmorphism effects
 
-**Routing**: Client-side routing implemented with Wouter with protected routes that require authentication. Routes include:
+**Routing**: Wouter dengan routes:
 - `/` - Login page
-- `/dashboard` - System overview and stats
+- `/dashboard` - System monitoring & stats
 - `/terminal` - WebSocket terminal
-- `/files` - File manager
+- `/files` - File manager  
 - `/system` - Process monitor
 - `/logs` - Real-time logs
 - `/deployment` - Deployment manager
 
-**State Management**: TanStack Query (React Query) for server state management and data fetching. Session authentication state is managed through protected routes that verify user authentication status via `/api/auth/me`.
+**State Management**: TanStack Query (React Query)
 
-**Styling Approach**: 
-- Utility-first CSS using Tailwind CSS with custom CSS variables for theming
-- Dark mode design with neon color scheme (cyan: #00e5ff, purple: #ff2d95, lime: #a6ff00)
-- Custom neon card components with glow effects
-- Glassmorphism with backdrop blur effects
-- Responsive design supporting both desktop and mobile (768px breakpoint)
+**Real-time**: Socket.IO WebSockets untuk:
+- Terminal command execution
+- Log streaming
+- System stats updates
 
-**Real-time Communication**: Socket.IO for WebSocket connections used in:
-- Terminal command execution and output streaming
-- Log updates and real-time events
-
-**Terminal Implementation**: Xterm.js library for terminal emulation in the browser, providing a real terminal-like experience with WebSocket communication for real-time command execution.
+**Terminal**: Xterm.js untuk terminal emulation
 
 ### Backend Architecture
 
-**Runtime**: Node.js with Express.js web framework.
+**Runtime**: Node.js + Express.js
 
-**Language**: TypeScript with ES modules.
+**Language**: TypeScript ES modules
 
-**API Design**: RESTful API endpoints with session-based authentication. All API routes are prefixed with `/api`.
+**API Design**: RESTful endpoints dengan session-based auth
+- Prefix: `/api`
+- Protected routes require authentication
 
-**WebSocket**: Socket.IO for real-time bidirectional communication for terminal and logs.
+**WebSocket**: Socket.IO untuk real-time communication
 
-**Authentication & Authorization**:
-- Session-based authentication using express-session
-- In-memory session storage with MemoryStore
-- Password hashing with bcryptjs (10 salt rounds)
-- Protected route middleware (`requireAuth`) that validates session userId
-- Default credentials: username "admin", password "server123"
+**Authentication**:
+- Session-based dengan express-session
+- Password hashing: bcryptjs (10 salt rounds)
+- Default: admin / server123
 - 24-hour session expiration
 
-**Core Features Implemented**:
+## Core Features Implemented
 
-1. **Authentication System** (`/api/auth/`)
-   - `POST /api/auth/login` - User login with credentials
-   - `POST /api/auth/logout` - User logout
-   - `GET /api/auth/me` - Get current user info (protected)
+### 1. Authentication (`/api/auth/`)
+- `POST /api/auth/login` - Login dengan credentials
+- `POST /api/auth/logout` - Logout
+- `GET /api/auth/me` - Get current user (protected)
 
-2. **System Monitoring** (`/api/system/`)
-   - `GET /api/system/stats` - Real-time CPU, RAM, Disk, Uptime stats
-   - `GET /api/system/processes` - List active processes with CPU/Memory usage
+### 2. System Monitoring (`/api/system/`)
+- `GET /api/system/stats` - CPU, RAM, Disk, Uptime real-time
+- `GET /api/system/processes` - List active processes
 
-3. **File Manager** (`/api/files/`)
-   - `GET /api/files?path=` - List files in directory with security checks
-   - `GET /api/files/read?path=` - Read file contents
-   - `POST /api/files/write` - Create/update files
-   - `DELETE /api/files/delete?path=` - Delete files or directories
+### 3. File Manager (`/api/files/`)
+- `GET /api/files?path=` - List files dalam directory
+- `GET /api/files/read?path=` - Read file contents
+- `POST /api/files/write` - Create/update files
+- `DELETE /api/files/delete?path=` - Delete files/directories
+- Security: Path traversal prevention
 
-4. **Logs** (`/api/logs/`)
-   - `GET /api/logs` - Get log history
-   - WebSocket events: `logs:subscribe`, `logs:data`, `logs:new`
+### 4. Logs (`/api/logs/`)
+- `GET /api/logs` - Get log history
+- WebSocket: `logs:subscribe`, `logs:data`, `logs:new`
 
-5. **Terminal** (WebSocket)
-   - Socket.IO namespace: `/` (default)
-   - Events:
-     - `terminal:input` - Send command to execute
-     - `terminal:output` - Receive command output
-     - `terminal:clear` - Clear terminal screen
-   - Whitelisted commands: ls, pwd, whoami, date, echo, cat, head, tail, grep
-   - Custom commands: help, clear
+### 5. Terminal WebSocket
+- Namespace: `/` (default)
+- Events: `terminal:input`, `terminal:output`, `terminal:clear`
+- **Whitelisted Commands**:
+  - Basic: `ls`, `pwd`, `whoami`, `date`, `echo`, `cat`, `head`, `tail`, `grep`
+  - Git: `git` (clone, pull, push, status, etc)
+  - File/Dir: `mkdir`, `cd`
+  - Node/NPM: `node`, `npm`, `npm install`, `npm start`
+  - Special: `clear`, `help`
+- Command execution dengan timeout:
+  - Default: 10 seconds
+  - npm/node: 60 seconds
+- Max buffer: 5MB untuk large output
 
-**File Structure**:
-- `server/app.ts` - Express app setup with logging middleware
-- `server/routes.ts` - All API routes and WebSocket handlers
-- `server/storage.ts` - Authentication interface and in-memory storage
-- `server/index-dev.ts` - Development entry point
-- `client/src/pages/` - Page components for each feature
-- `client/src/App.tsx` - Router with protected routes
-- `shared/schema.ts` - Zod/Drizzle schemas
+## File Structure
 
-### Data Storage Solutions
+```
+server/
+  ├── app.ts - Express setup dengan logging
+  ├── routes.ts - API endpoints & WebSocket handlers
+  ├── storage.ts - Auth interface & in-memory storage
+  └── index-dev.ts - Development entry point
 
-**Current Implementation**: In-memory storage using JavaScript Map for authentication and logs (see `server/storage.ts`).
+client/
+  ├── src/
+  │   ├── pages/
+  │   │   ├── auth/Login.tsx
+  │   │   ├── dashboard/Dashboard.tsx
+  │   │   ├── terminal/Terminal.tsx
+  │   │   ├── files/FileManager.tsx
+  │   │   ├── system/System.tsx
+  │   │   ├── logs/Logs.tsx
+  │   │   └── deployment/Deployment.tsx
+  │   └── App.tsx - Router dengan protected routes
 
-**Database Schema**: Drizzle ORM configured for PostgreSQL with schema definition in `shared/schema.ts`. Users table contains:
-- id: VARCHAR (UUID)
-- username: TEXT (unique)
-- password: TEXT (bcrypt hash)
+shared/
+  └── schema.ts - Zod/Drizzle schemas
+```
 
-**Future Migration**: The application can be transitioned to PostgreSQL database without significant code changes due to the `IStorage` interface abstraction in the backend.
+## Security Features
 
-### Security Features
+- ✅ HTTP-only session cookies
+- ✅ Password hashing dengan bcryptjs
+- ✅ Path traversal prevention (file manager)
+- ✅ Command whitelist (terminal)
+- ✅ Protected routes dengan auth checks
+- ✅ Session-based CSRF protection
 
-- HTTP-only session cookies
-- Password hashing with bcryptjs (10 salt rounds)
-- Path traversal prevention in file manager
-- Command whitelist for terminal
-- Protected routes requiring authentication
-- Session-based CSRF protection
+## Data Storage
 
-### External Dependencies
+**Current**: In-memory storage (development)
+**Future**: PostgreSQL dengan Drizzle ORM
 
-**UI Component Libraries**:
-- Radix UI: Comprehensive set of unstyled, accessible UI primitives (@radix-ui/react-*)
-- Lucide React: Icon library for consistent iconography
-- Xterm.js: Terminal emulator for web browsers
-- Socket.IO Client: Real-time WebSocket client
+## Testing Results
 
-**Styling & Design**:
-- Tailwind CSS v4: Utility-first CSS framework
-- @tailwindcss/vite: Tailwind integration for Vite
-- tailwindcss-animate: Animation utilities
-- class-variance-authority: Component variant management
-- Google Fonts: Inter and JetBrains Mono font families
+### ✅ Tested & Working:
+- Authentication: Login works, sessions created
+- Dashboard: Real CPU/RAM/Disk data displayed
+- System Stats: Live monitoring refreshing every 3s
+- Processes: System process list showing
+- File Operations: List, read, write, delete working
+- Terminal: WebSocket connected, commands executing
+- Logs: Real-time streaming via WebSocket
+- Integration: All components working together
 
-**State Management & Data Fetching**:
-- TanStack Query (React Query): Server state management
-- React Hook Form: Form state and validation
-- Zod: Schema validation for form inputs
-- @hookform/resolvers: Integration between React Hook Form and Zod
+### Test Scenario - Fzl-bot
+- Repository: https://github.com/kyhosting/Fzl-bot
+- Status: ✅ Successfully cloned via terminal
+- Structure: All files accessible via file manager
+- Ready to: Install dependencies & run via terminal
 
-**Backend Framework & Middleware**:
-- Express.js: Web application framework
-- Socket.IO: Real-time WebSocket communication
-- express-session: Session management middleware
-- bcryptjs: Password hashing library
+## Recent Updates (Nov 25, 2025)
 
-**Development Tools**:
-- Vite: Frontend build tool and dev server
-- TypeScript: Static type checking
-- Wouter: Lightweight routing library
-- @replit/vite-plugin-*: Replit-specific Vite plugins
+1. **Fixed Authentication Flow**
+   - Hard redirect setelah login (window.location.href)
+   - Session cookies proper handling
+   - Dashboard authentication check dengan auto-redirect
 
-**Build & Deployment**:
-- esbuild: JavaScript bundler for production server builds
-- tsx: TypeScript execution for development
+2. **Enhanced Terminal**
+   - Support untuk npm install & npm start
+   - Support untuk node command
+   - Longer timeout untuk npm operations (60 seconds)
+   - Better error handling dengan partial output display
 
-## Recent Changes
+3. **File Manager Integration**
+   - Real workspace folder navigation
+   - Support untuk folder browsing
+   - Parent directory navigation (..)
+   - Real file operations (read/write/delete)
 
-### Latest Session (Nov 25, 2025)
-- ✅ Implemented complete backend API with Express.js
-- ✅ Set up authentication system with bcryptjs
-- ✅ Created WebSocket handlers for terminal and logs
-- ✅ Implemented system monitoring APIs (CPU, RAM, Disk, Processes)
-- ✅ Built file manager backend with security checks
-- ✅ Integrated frontend with real API endpoints
-- ✅ Added protected routes with authentication checks
-- ✅ Tested all endpoints - fully functional
+## Deployment Readiness
 
-## Testing Notes
+- ✅ All APIs implemented & tested
+- ✅ Frontend fully integrated dengan backend
+- ✅ Authentication working properly
+- ✅ Real-time features operational
+- ✅ Error handling in place
+- ✅ Responsive design tested
 
-All major endpoints have been tested and verified working:
-- Authentication: ✅ Login working, sessions created
-- System Stats: ✅ Returns real CPU/RAM/Disk data
-- Processes: ✅ Returns system process list
-- File Operations: ✅ List, read, write, delete working
-- Logs: ✅ Log history and WebSocket streaming ready
-- Terminal: ✅ WebSocket connection ready for commands
+## Next Steps (Optional Enhancements)
 
-## Next Steps for Production
-
-1. Replace in-memory storage with PostgreSQL database
-2. Add environment variable management for secrets
-3. Implement file upload functionality
-4. Add process start/stop/restart controls
-5. Implement deployment automation to InfinityFree
-6. Add email notifications for system alerts
-7. Implement proper logging with rotation
-8. Add user management and role-based access control
+1. Replace in-memory storage dengan PostgreSQL
+2. Add file upload functionality
+3. Implement process start/stop/restart
+4. Add email notifications
+5. Implement proper logging dengan rotation
+6. Add user management & RBAC
+7. Deployment automation setup
