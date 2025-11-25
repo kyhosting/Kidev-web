@@ -277,6 +277,111 @@ export async function registerRoutes(app: Express): Promise<Server> {
     res.json({ logs });
   });
 
+  // ============ SETUP ROUTES ============
+  app.get("/api/setup/check", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const botPath = path.join(ALLOWED_DIR, "Fzl-bot");
+      const stats = await fs.stat(botPath);
+      
+      if (!stats.isDirectory()) {
+        return res.status(404).json({ exists: false, message: "Fzl-bot is not a directory" });
+      }
+
+      // Check for package.json
+      const pkgPath = path.join(botPath, "package.json");
+      const pkgExists = await fs.stat(pkgPath).then(() => true).catch(() => false);
+
+      res.json({
+        exists: true,
+        size: `${(stats.size / 1024).toFixed(2)} KB`,
+        hasPackage: pkgExists,
+        path: botPath
+      });
+    } catch (error: any) {
+      res.status(404).json({ exists: false, message: error.message });
+    }
+  });
+
+  app.post("/api/setup/install", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const botPath = path.join(ALLOWED_DIR, "Fzl-bot");
+      
+      // Set up streaming response
+      res.setHeader("Content-Type", "text/plain");
+      res.setHeader("Transfer-Encoding", "chunked");
+
+      // Check if node_modules exists
+      const nodeModulesPath = path.join(botPath, "node_modules");
+      const hasNodeModules = await fs.stat(nodeModulesPath).then(() => true).catch(() => false);
+
+      if (hasNodeModules) {
+        res.write("ℹ️ Dependencies already installed. Skipping npm install...\n");
+        res.write("✅ npm install skipped\n");
+        res.end();
+        return;
+      }
+
+      // Run npm install
+      res.write("Starting npm install...\n");
+      
+      exec("npm install", {
+        cwd: botPath,
+        maxBuffer: 10 * 1024 * 1024,
+        timeout: 300000 // 5 minutes
+      }, (error, stdout, stderr) => {
+        if (stdout) res.write(stdout);
+        if (stderr && !error) res.write(stderr);
+        
+        if (error) {
+          res.write(`❌ Error: ${error.message}\n`);
+          res.end();
+        } else {
+          res.write("✅ npm install completed successfully\n");
+          res.end();
+        }
+      });
+    } catch (error: any) {
+      res.status(500).json({ message: `Setup failed: ${error.message}` });
+    }
+  });
+
+  app.get("/api/setup/config", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const botPath = path.join(ALLOWED_DIR, "Fzl-bot");
+      const configPath = path.join(botPath, "config.js");
+      const configExamplePath = path.join(botPath, "config.example.js");
+
+      // Check if config.js exists
+      const hasConfig = await fs.stat(configPath).then(() => true).catch(() => false);
+      
+      if (!hasConfig) {
+        // Check if config.example.js exists
+        const hasExample = await fs.stat(configExamplePath).then(() => true).catch(() => false);
+        
+        if (hasExample) {
+          // Copy config.example.js to config.js
+          const content = await fs.readFile(configExamplePath, "utf-8");
+          await fs.writeFile(configPath, content);
+          
+          return res.json({
+            success: true,
+            message: "Created config.js from config.example.js",
+            configPath
+          });
+        }
+      }
+
+      res.json({
+        success: true,
+        message: hasConfig ? "config.js already exists" : "No config file found",
+        hasConfig,
+        configPath
+      });
+    } catch (error: any) {
+      res.status(500).json({ message: `Config setup failed: ${error.message}` });
+    }
+  });
+
   // ============ WEBSOCKET TERMINAL ============
   io.on("connection", (socket) => {
     console.log("Terminal client connected");
