@@ -289,7 +289,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const ALLOWED_COMMANDS = ['ls', 'pwd', 'whoami', 'date', 'echo', 'cat', 'head', 'tail', 'grep', 'git', 'mkdir', 'cd', 'node', 'npm', 'npm install', 'npm start'];
 
     socket.on("terminal:input", async (data: string) => {
-      const command = data.trim();
+      let command = data.trim();
       
       if (!command) {
         socket.emit("terminal:done");
@@ -297,7 +297,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       // Parse command
-      const [cmd, ...args] = command.split(' ');
+      let [cmd, ...args] = command.split(' ');
+      
+      // Normalize ls command for clean single-column output
+      if (cmd === 'ls' && !args.includes('-1') && !args.includes('-l') && !args.includes('-la')) {
+        args.unshift('-1');
+        command = `${cmd} ${args.join(' ')}`;
+      }
       
       // Special commands
       if (cmd === 'clear') {
@@ -401,30 +407,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // Use spawn for streaming commands like npm install
         const child = spawn('bash', ['-c', command], {
           cwd: cwd,
-          timeout: timeout,
-          maxBuffer: 10 * 1024 * 1024
+          timeout: timeout
         });
 
         let hasOutput = false;
 
-        child.stdout?.on('data', (data) => {
+        child.stdout!.on('data', (data: any) => {
           hasOutput = true;
           socket.emit("terminal:output", data.toString());
         });
 
-        child.stderr?.on('data', (data) => {
+        child.stderr!.on('data', (data: any) => {
           hasOutput = true;
           socket.emit("terminal:output", data.toString());
         });
 
-        child.on('close', (code) => {
+        child.on('close', (code: any) => {
           if (!hasOutput && code !== 0) {
             socket.emit("terminal:output", `bash: ${cmd}: command failed (exit code: ${code})\r\n`);
           }
           socket.emit("terminal:done");
         });
 
-        child.on('error', (error) => {
+        child.on('error', (error: any) => {
           socket.emit("terminal:output", `bash: ${cmd}: ${error.message}\r\n`);
           socket.emit("terminal:done");
         });
