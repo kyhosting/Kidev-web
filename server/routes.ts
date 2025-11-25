@@ -167,9 +167,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // ============ FILE MANAGER ROUTES ============
   const BASE_DIR = process.cwd();
-  const ALLOWED_DIR = path.join(BASE_DIR, 'workspace'); // Restrict to workspace folder
+  const ALLOWED_DIR = BASE_DIR; // Use workspace root directly
 
-  // Ensure workspace exists
+  // Ensure directory exists
   try {
     await fs.mkdir(ALLOWED_DIR, { recursive: true });
   } catch (e) {}
@@ -315,18 +315,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
           const target = args[0] || '';
           let newPath = currentDir;
 
-          if (!target || target === '~') {
+          if (!target || target === '~' || target === '') {
+            // Go to root
             newPath = '';
           } else if (target === '..') {
-            const parts = currentDir.split('/').filter(p => p);
-            parts.pop();
-            newPath = parts.join('/');
+            // Go to parent directory
+            if (currentDir) {
+              const parts = currentDir.split('/').filter(p => p);
+              parts.pop();
+              newPath = parts.length > 0 ? parts.join('/') : '';
+            }
           } else if (target.startsWith('/')) {
             // Absolute path not allowed for security
             socket.emit("terminal:output", `\r\nbash: cd: ${target}: Permission denied\r\n`);
             return;
           } else {
-            // Relative path
+            // Relative path - navigate to folder
             if (currentDir) {
               newPath = `${currentDir}/${target}`;
             } else {
@@ -334,16 +338,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
             }
           }
 
-          // Verify directory exists
+          // Verify directory exists and is within allowed directory
           const fullPath = path.join(ALLOWED_DIR, newPath);
-          if (!fullPath.startsWith(ALLOWED_DIR)) {
+          
+          // Security check - prevent path traversal
+          const realPath = path.resolve(fullPath);
+          const allowedPath = path.resolve(ALLOWED_DIR);
+          if (!realPath.startsWith(allowedPath)) {
             socket.emit("terminal:output", `\r\nbash: cd: ${target}: Permission denied\r\n`);
             return;
           }
 
-          const stats = await fs.stat(fullPath);
-          if (!stats.isDirectory()) {
-            socket.emit("terminal:output", `\r\nbash: cd: ${target}: Not a directory\r\n`);
+          // Check if path exists and is directory
+          try {
+            const stats = await fs.stat(fullPath);
+            if (!stats.isDirectory()) {
+              socket.emit("terminal:output", `\r\nbash: cd: ${target}: Not a directory\r\n`);
+              return;
+            }
+          } catch (e) {
+            socket.emit("terminal:output", `\r\nbash: cd: ${target}: No such file or directory\r\n`);
             return;
           }
 

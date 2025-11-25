@@ -80,7 +80,7 @@ export default function TerminalPage() {
     });
 
     const writePrompt = () => {
-      term.write(`\r\n\x1b[1;32madmin@kifzldev-server\x1b[0m:\x1b[1;34m~/workspace\x1b[0m$ `);
+      term.write(`\r\n\x1b[1;32madmin@kifzldev\x1b[0m:\x1b[1;34m~\x1b[0m$ `);
     };
 
     let currentLine = "";
