@@ -5,7 +5,7 @@ import session from "express-session";
 import { storage } from "./storage";
 import { insertUserSchema } from "@shared/schema";
 import os from "os";
-import { exec } from "child_process";
+import { exec, spawn } from "child_process";
 import { promisify } from "util";
 import fs from "fs/promises";
 import path from "path";
@@ -391,28 +391,47 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Calculate working directory
       const cwd = path.join(ALLOWED_DIR, currentDir);
 
-      // Execute ALL commands with proper output handling
+      // Execute ALL commands with proper streaming output
       socket.emit("terminal:output", `\r\n`);
       
       const timeout = (cmd === 'npm' || cmd === 'node' || cmd === 'git') ? 300000 : 30000;
       
-      exec(command, {
+      // Use spawn with bash for proper command execution and streaming
+      const child = spawn('bash', ['-c', command], {
         cwd: cwd,
-        maxBuffer: 10 * 1024 * 1024,
-        timeout: timeout
-      }, (error, stdout, stderr) => {
-        // Output stdout first
-        if (stdout) {
-          socket.emit("terminal:output", stdout);
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: timeout,
+        maxBuffer: 10 * 1024 * 1024
+      });
+
+      let hasOutput = false;
+
+      // Stream stdout
+      child.stdout?.on('data', (data) => {
+        hasOutput = true;
+        const output = data.toString();
+        socket.emit("terminal:output", output);
+      });
+
+      // Stream stderr
+      child.stderr?.on('data', (data) => {
+        hasOutput = true;
+        const output = data.toString();
+        socket.emit("terminal:output", output);
+      });
+
+      // Handle process completion
+      child.on('close', (code) => {
+        // Only emit error message if no output was produced
+        if (!hasOutput && code !== 0) {
+          socket.emit("terminal:output", `bash: ${cmd}: command failed (exit code: ${code})\r\n`);
         }
-        // Then stderr (only if no stdout to avoid duplication)
-        if (stderr && !stdout) {
-          socket.emit("terminal:output", stderr);
-        }
-        // Error handling
-        if (error && !stdout && !stderr) {
-          socket.emit("terminal:output", `bash: ${cmd}: ${error.message}\r\n`);
-        }
+        socket.emit("terminal:done");
+      });
+
+      // Handle process errors
+      child.on('error', (error) => {
+        socket.emit("terminal:output", `bash: ${cmd}: ${error.message}\r\n`);
         socket.emit("terminal:done");
       });
     });
