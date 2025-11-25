@@ -278,54 +278,96 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // ============ SETUP ROUTES ============
-  app.get("/api/setup/check", requireAuth, async (req: Request, res: Response) => {
+  // Scan for bot folders with package.json
+  async function scanBotFolders(dir: string, relPath: string = ""): Promise<any[]> {
+    const bots: any[] = [];
     try {
-      const botPath = path.join(ALLOWED_DIR, "Fzl-bot");
-      const stats = await fs.stat(botPath);
+      const entries = await fs.readdir(dir, { withFileTypes: true });
       
-      if (!stats.isDirectory()) {
-        return res.status(404).json({ exists: false, message: "Fzl-bot is not a directory" });
+      for (const entry of entries) {
+        if (entry.name.startsWith('.')) continue;
+        
+        const fullPath = path.join(dir, entry.name);
+        const relPathName = relPath ? `${relPath}/${entry.name}` : entry.name;
+        
+        if (entry.isDirectory()) {
+          // Check if this folder has package.json
+          const pkgPath = path.join(fullPath, "package.json");
+          try {
+            const pkgContent = await fs.readFile(pkgPath, "utf-8");
+            const pkg = JSON.parse(pkgContent);
+            
+            // Check if it has node_modules
+            const nodeModulesPath = path.join(fullPath, "node_modules");
+            const hasNodeModules = await fs.stat(nodeModulesPath).then(() => true).catch(() => false);
+            
+            bots.push({
+              name: entry.name,
+              path: relPathName,
+              fullPath: fullPath,
+              description: pkg.description || "Bot project",
+              hasPackage: true,
+              installed: hasNodeModules,
+              version: pkg.version || "unknown"
+            });
+          } catch (e) {
+            // No package.json, recurse into subdirectories
+            const subBots = await scanBotFolders(fullPath, relPathName);
+            bots.push(...subBots);
+          }
+        }
       }
+    } catch (e) {
+      // Silently ignore read errors
+    }
+    return bots;
+  }
 
-      // Check for package.json
-      const pkgPath = path.join(botPath, "package.json");
-      const pkgExists = await fs.stat(pkgPath).then(() => true).catch(() => false);
-
-      res.json({
-        exists: true,
-        size: `${(stats.size / 1024).toFixed(2)} KB`,
-        hasPackage: pkgExists,
-        path: botPath
-      });
+  app.get("/api/setup/list", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const bots = await scanBotFolders(ALLOWED_DIR);
+      res.json({ bots });
     } catch (error: any) {
-      res.status(404).json({ exists: false, message: error.message });
+      res.status(500).json({ message: error.message });
     }
   });
 
   app.post("/api/setup/install", requireAuth, async (req: Request, res: Response) => {
     try {
-      const botPath = path.join(ALLOWED_DIR, "Fzl-bot");
+      const { botPath } = req.body;
       
+      if (!botPath) {
+        return res.status(400).json({ message: "botPath is required" });
+      }
+
+      // Security: ensure path is within ALLOWED_DIR
+      const fullPath = path.join(ALLOWED_DIR, botPath);
+      const realPath = path.resolve(fullPath);
+      const allowedPath = path.resolve(ALLOWED_DIR);
+      
+      if (!realPath.startsWith(allowedPath)) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
       // Set up streaming response
       res.setHeader("Content-Type", "text/plain");
       res.setHeader("Transfer-Encoding", "chunked");
 
       // Check if node_modules exists
-      const nodeModulesPath = path.join(botPath, "node_modules");
+      const nodeModulesPath = path.join(fullPath, "node_modules");
       const hasNodeModules = await fs.stat(nodeModulesPath).then(() => true).catch(() => false);
 
       if (hasNodeModules) {
-        res.write("ℹ️ Dependencies already installed. Skipping npm install...\n");
-        res.write("✅ npm install skipped\n");
+        res.write("ℹ️  Dependencies already installed\n");
+        res.write("✅ Skipping npm install\n");
         res.end();
         return;
       }
 
-      // Run npm install
-      res.write("Starting npm install...\n");
+      res.write(`Starting npm install in ${botPath}...\n`);
       
       exec("npm install", {
-        cwd: botPath,
+        cwd: fullPath,
         maxBuffer: 10 * 1024 * 1024,
         timeout: 300000 // 5 minutes
       }, (error, stdout, stderr) => {
@@ -333,52 +375,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (stderr && !error) res.write(stderr);
         
         if (error) {
-          res.write(`❌ Error: ${error.message}\n`);
+          res.write(`\n❌ Error: ${error.message}\n`);
           res.end();
         } else {
-          res.write("✅ npm install completed successfully\n");
+          res.write(`\n✅ npm install completed successfully\n`);
           res.end();
         }
       });
     } catch (error: any) {
-      res.status(500).json({ message: `Setup failed: ${error.message}` });
-    }
-  });
-
-  app.get("/api/setup/config", requireAuth, async (req: Request, res: Response) => {
-    try {
-      const botPath = path.join(ALLOWED_DIR, "Fzl-bot");
-      const configPath = path.join(botPath, "config.js");
-      const configExamplePath = path.join(botPath, "config.example.js");
-
-      // Check if config.js exists
-      const hasConfig = await fs.stat(configPath).then(() => true).catch(() => false);
-      
-      if (!hasConfig) {
-        // Check if config.example.js exists
-        const hasExample = await fs.stat(configExamplePath).then(() => true).catch(() => false);
-        
-        if (hasExample) {
-          // Copy config.example.js to config.js
-          const content = await fs.readFile(configExamplePath, "utf-8");
-          await fs.writeFile(configPath, content);
-          
-          return res.json({
-            success: true,
-            message: "Created config.js from config.example.js",
-            configPath
-          });
-        }
-      }
-
-      res.json({
-        success: true,
-        message: hasConfig ? "config.js already exists" : "No config file found",
-        hasConfig,
-        configPath
-      });
-    } catch (error: any) {
-      res.status(500).json({ message: `Config setup failed: ${error.message}` });
+      res.status(500).json({ message: error.message });
     }
   });
 
@@ -390,7 +395,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     let currentDir = '';
 
     // Whitelist of safe commands
-    const ALLOWED_COMMANDS = ['ls', 'pwd', 'whoami', 'date', 'echo', 'cat', 'head', 'tail', 'grep', 'git', 'mkdir', 'cd', 'node', 'npm', 'npm install', 'npm start', 'install'];
+    const ALLOWED_COMMANDS = ['ls', 'pwd', 'whoami', 'date', 'echo', 'cat', 'head', 'tail', 'grep', 'git', 'mkdir', 'cd', 'node', 'npm', 'npm install', 'npm start'];
 
     socket.on("terminal:input", async (data: string) => {
       const command = data.trim();
@@ -411,73 +416,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       if (cmd === 'help') {
         socket.emit("terminal:output", `\r\nAvailable commands: ${ALLOWED_COMMANDS.join(', ')}, clear, help\r\n`);
-        return;
-      }
-
-      // Handle install command specially
-      if (cmd === 'install') {
-        try {
-          socket.emit("terminal:output", `\r\n$ npm install\r\n`);
-          socket.emit("terminal:output", `${'='.repeat(50)}\r\n`);
-
-          const botPath = path.join(ALLOWED_DIR, "Fzl-bot");
-          
-          // Check if already installed
-          const nodeModulesPath = path.join(botPath, "node_modules");
-          const hasNodeModules = await fs.stat(nodeModulesPath).then(() => true).catch(() => false);
-
-          if (hasNodeModules) {
-            socket.emit("terminal:output", `ℹ️  Dependencies already installed\r\n`);
-            socket.emit("terminal:output", `✓ Skipping npm install\r\n`);
-            socket.emit("terminal:output", `${'='.repeat(50)}\r\n`);
-            return;
-          }
-
-          socket.emit("terminal:output", `Starting npm install in ${botPath}...\r\n`);
-
-          const { execFile } = await import('child_process');
-          const execFileAsync = (cmd: string, args: string[], opts: any) => {
-            return new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
-              const child = execFile(cmd, args, opts);
-              let stdout = '';
-              let stderr = '';
-
-              child.stdout?.on('data', (data) => {
-                stdout += data;
-                socket.emit("terminal:output", data.toString());
-              });
-
-              child.stderr?.on('data', (data) => {
-                stderr += data;
-                socket.emit("terminal:output", data.toString());
-              });
-
-              child.on('close', (code) => {
-                if (code === 0) {
-                  resolve({ stdout, stderr });
-                } else {
-                  reject(new Error(`npm install failed with code ${code}`));
-                }
-              });
-
-              child.on('error', (error) => {
-                reject(error);
-              });
-            });
-          };
-
-          await execFileAsync('npm', ['install'], {
-            cwd: botPath,
-            maxBuffer: 10 * 1024 * 1024,
-            timeout: 300000 // 5 minutes
-          });
-
-          socket.emit("terminal:output", `\r\n${'='.repeat(50)}\r\n`);
-          socket.emit("terminal:output", `✓ npm install completed successfully!\r\n`);
-          socket.emit("terminal:output", `${'='.repeat(50)}\r\n`);
-        } catch (error: any) {
-          socket.emit("terminal:output", `\r\n❌ Error: ${error.message}\r\n`);
-        }
         return;
       }
 
