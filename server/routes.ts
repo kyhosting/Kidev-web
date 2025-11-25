@@ -380,6 +380,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           } else if (target.startsWith('/')) {
             // Absolute path not allowed for security
             socket.emit("terminal:output", `\r\nbash: cd: ${target}: Permission denied\r\n`);
+            socket.emit("terminal:done");
             return;
           } else {
             // Relative path - navigate to folder
@@ -398,6 +399,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           const allowedPath = path.resolve(ALLOWED_DIR);
           if (!realPath.startsWith(allowedPath)) {
             socket.emit("terminal:output", `\r\nbash: cd: ${target}: Permission denied\r\n`);
+            socket.emit("terminal:done");
             return;
           }
 
@@ -406,10 +408,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
             const stats = await fs.stat(fullPath);
             if (!stats.isDirectory()) {
               socket.emit("terminal:output", `\r\nbash: cd: ${target}: Not a directory\r\n`);
+              socket.emit("terminal:done");
               return;
             }
           } catch (e) {
             socket.emit("terminal:output", `\r\nbash: cd: ${target}: No such file or directory\r\n`);
+            socket.emit("terminal:done");
             return;
           }
 
@@ -417,9 +421,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
           // Send directory FIRST before output
           socket.emit("terminal:dir", currentDir);
           socket.emit("terminal:output", `\r\n`);
+          socket.emit("terminal:done");
           return;
         } catch (error: any) {
           socket.emit("terminal:output", `\r\nbash: cd: ${args[0]}: No such file or directory\r\n`);
+          socket.emit("terminal:done");
           return;
         }
       }
