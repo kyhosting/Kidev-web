@@ -292,7 +292,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const command = data.trim();
       
       if (!command) {
-        socket.emit("terminal:output", "\r\n");
+        socket.emit("terminal:done");
         return;
       }
 
@@ -307,13 +307,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       if (cmd === 'help') {
         socket.emit("terminal:output", `\r\nAvailable commands: ${ALLOWED_COMMANDS.join(', ')}, clear, help\r\n`);
+        socket.emit("terminal:done");
         return;
       }
 
       // Handle install command - run npm install in current directory
       if (cmd === 'install') {
         socket.emit("terminal:output", `\r\n`);
-        socket.emit("terminal:installing", true);
         
         const { execFile } = await import('child_process');
         
@@ -325,7 +325,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         
         if (!hasPkg) {
           socket.emit("terminal:output", `bash: npm: No package.json found in current directory\r\n`);
-          socket.emit("terminal:installing", false);
+          socket.emit("terminal:done");
           return;
         }
 
@@ -345,17 +345,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
 
         child.on('close', (code) => {
-          socket.emit("terminal:installing", false);
           if (code === 0) {
             socket.emit("terminal:output", `\r\n`);
           } else {
             socket.emit("terminal:output", `bash: npm: installation failed (exit code: ${code})\r\n`);
           }
+          socket.emit("terminal:done");
         });
 
         child.on('error', (error) => {
-          socket.emit("terminal:installing", false);
           socket.emit("terminal:output", `bash: npm: ${error.message}\r\n`);
+          socket.emit("terminal:done");
         });
 
         return;
@@ -427,6 +427,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Check if command is allowed
       if (!ALLOWED_COMMANDS.includes(cmd)) {
         socket.emit("terminal:output", `\r\nbash: ${cmd}: command not found\r\n`);
+        socket.emit("terminal:done");
         return;
       }
 
@@ -462,6 +463,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           socket.emit("terminal:output", `\r\nbash: ${cmd}: ${error.message}\r\n`);
         }
       }
+      socket.emit("terminal:done");
     });
 
     socket.on("disconnect", () => {
