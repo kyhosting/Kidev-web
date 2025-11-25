@@ -313,6 +313,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Handle install command - run npm install in current directory
       if (cmd === 'install') {
         socket.emit("terminal:output", `\r\n`);
+        socket.emit("terminal:installing", true);
+        
         const { execFile } = await import('child_process');
         
         const botPath = path.join(ALLOWED_DIR, currentDir);
@@ -323,6 +325,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         
         if (!hasPkg) {
           socket.emit("terminal:output", `bash: npm: No package.json found in current directory\r\n`);
+          socket.emit("terminal:installing", false);
           return;
         }
 
@@ -342,6 +345,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
 
         child.on('close', (code) => {
+          socket.emit("terminal:installing", false);
           if (code === 0) {
             socket.emit("terminal:output", `\r\n`);
           } else {
@@ -350,6 +354,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
 
         child.on('error', (error) => {
+          socket.emit("terminal:installing", false);
           socket.emit("terminal:output", `bash: npm: ${error.message}\r\n`);
         });
 
