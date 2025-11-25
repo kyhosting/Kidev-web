@@ -282,7 +282,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     console.log("Terminal client connected");
 
     // Whitelist of safe commands
-    const ALLOWED_COMMANDS = ['ls', 'pwd', 'whoami', 'date', 'echo', 'cat', 'head', 'tail', 'grep'];
+    const ALLOWED_COMMANDS = ['ls', 'pwd', 'whoami', 'date', 'echo', 'cat', 'head', 'tail', 'grep', 'git', 'mkdir', 'cd'];
 
     socket.on("terminal:input", async (data: string) => {
       const command = data.trim();
