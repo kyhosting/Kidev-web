@@ -391,49 +391,62 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Calculate working directory
       const cwd = path.join(ALLOWED_DIR, currentDir);
 
-      // Execute ALL commands with proper streaming output
+      // Execute command with streaming output for npm/node/git, buffered for others
       socket.emit("terminal:output", `\r\n`);
       
       const timeout = (cmd === 'npm' || cmd === 'node' || cmd === 'git') ? 300000 : 30000;
-      
-      // Use spawn with bash for proper command execution and streaming
-      const child = spawn('bash', ['-c', command], {
-        cwd: cwd,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        timeout: timeout,
-        maxBuffer: 10 * 1024 * 1024
-      });
+      const needsStreaming = cmd === 'npm' || cmd === 'node' || cmd === 'git';
 
-      let hasOutput = false;
+      if (needsStreaming) {
+        // Use spawn for streaming commands like npm install
+        const child = spawn('bash', ['-c', command], {
+          cwd: cwd,
+          timeout: timeout,
+          maxBuffer: 10 * 1024 * 1024
+        });
 
-      // Stream stdout
-      child.stdout?.on('data', (data) => {
-        hasOutput = true;
-        const output = data.toString();
-        socket.emit("terminal:output", output);
-      });
+        let hasOutput = false;
 
-      // Stream stderr
-      child.stderr?.on('data', (data) => {
-        hasOutput = true;
-        const output = data.toString();
-        socket.emit("terminal:output", output);
-      });
+        child.stdout?.on('data', (data) => {
+          hasOutput = true;
+          socket.emit("terminal:output", data.toString());
+        });
 
-      // Handle process completion
-      child.on('close', (code) => {
-        // Only emit error message if no output was produced
-        if (!hasOutput && code !== 0) {
-          socket.emit("terminal:output", `bash: ${cmd}: command failed (exit code: ${code})\r\n`);
-        }
-        socket.emit("terminal:done");
-      });
+        child.stderr?.on('data', (data) => {
+          hasOutput = true;
+          socket.emit("terminal:output", data.toString());
+        });
 
-      // Handle process errors
-      child.on('error', (error) => {
-        socket.emit("terminal:output", `bash: ${cmd}: ${error.message}\r\n`);
-        socket.emit("terminal:done");
-      });
+        child.on('close', (code) => {
+          if (!hasOutput && code !== 0) {
+            socket.emit("terminal:output", `bash: ${cmd}: command failed (exit code: ${code})\r\n`);
+          }
+          socket.emit("terminal:done");
+        });
+
+        child.on('error', (error) => {
+          socket.emit("terminal:output", `bash: ${cmd}: ${error.message}\r\n`);
+          socket.emit("terminal:done");
+        });
+      } else {
+        // Use exec for simple commands like ls, pwd, etc
+        exec(command, {
+          cwd: cwd,
+          maxBuffer: 10 * 1024 * 1024,
+          timeout: timeout
+        }, (error, stdout, stderr) => {
+          if (stdout) {
+            socket.emit("terminal:output", stdout);
+          }
+          if (stderr) {
+            socket.emit("terminal:output", stderr);
+          }
+          if (error && !stdout && !stderr) {
+            socket.emit("terminal:output", `bash: ${cmd}: ${error.message}\r\n`);
+          }
+          socket.emit("terminal:done");
+        });
+      }
     });
 
     socket.on("disconnect", () => {
