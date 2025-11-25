@@ -299,10 +299,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Parse command
       let [cmd, ...args] = command.split(' ');
       
-      // Normalize ls command for clean single-column output
-      if (cmd === 'ls' && !args.includes('-1') && !args.includes('-l') && !args.includes('-la')) {
-        args.unshift('-1');
-        command = `${cmd} ${args.join(' ')}`;
+      // Normalize ls command for clean single-column output without colors
+      if (cmd === 'ls') {
+        // Build new args ensuring -1 and --color=never are set
+        const newArgs = ['--color=never', '-1'];
+        for (const arg of args) {
+          if (!arg.startsWith('-')) {
+            newArgs.push(arg);
+          }
+        }
+        command = `ls ${newArgs.join(' ')}`;
       }
       
       // Special commands
