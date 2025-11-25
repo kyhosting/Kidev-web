@@ -434,7 +434,42 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Calculate working directory
       const cwd = path.join(ALLOWED_DIR, currentDir);
 
-      // Execute command with longer timeout for npm/node operations
+      // Handle npm install separately with streaming output
+      if (cmd === 'npm' && args[0] === 'install') {
+        const { execFile } = await import('child_process');
+        
+        socket.emit("terminal:output", `\r\n`);
+        
+        const child = execFile('npm', ['install'], {
+          cwd: cwd,
+          maxBuffer: 10 * 1024 * 1024,
+          timeout: 300000
+        });
+
+        child.stdout?.on('data', (data) => {
+          socket.emit("terminal:output", data.toString());
+        });
+
+        child.stderr?.on('data', (data) => {
+          socket.emit("terminal:output", data.toString());
+        });
+
+        child.on('close', (code) => {
+          if (code !== 0) {
+            socket.emit("terminal:output", `\r\nbash: npm: installation failed (exit code: ${code})\r\n`);
+          }
+          socket.emit("terminal:done");
+        });
+
+        child.on('error', (error) => {
+          socket.emit("terminal:output", `bash: npm: ${error.message}\r\n`);
+          socket.emit("terminal:done");
+        });
+
+        return;
+      }
+
+      // Execute other commands with longer timeout for npm/node operations
       try {
         const timeout = (cmd === 'npm' || cmd === 'node') ? 60000 : 10000;
         const { stdout, stderr } = await execAsync(command, {
