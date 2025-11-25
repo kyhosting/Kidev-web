@@ -447,10 +447,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
           timeout: timeout
         }, (error, stdout, stderr) => {
           if (stdout) {
-            socket.emit("terminal:output", stdout);
+            // Ensure proper line endings for xterm - convert \n to \r\n
+            const formatted = stdout.split('\n').map(line => line === '' ? '' : line).join('\r\n');
+            socket.emit("terminal:output", formatted);
           }
           if (stderr) {
-            socket.emit("terminal:output", stderr);
+            const formatted = stderr.split('\n').map(line => line === '' ? '' : line).join('\r\n');
+            socket.emit("terminal:output", formatted);
           }
           if (error && !stdout && !stderr) {
             socket.emit("terminal:output", `bash: ${cmd}: ${error.message}\r\n`);
