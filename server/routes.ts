@@ -390,7 +390,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     let currentDir = '';
 
     // Whitelist of safe commands
-    const ALLOWED_COMMANDS = ['ls', 'pwd', 'whoami', 'date', 'echo', 'cat', 'head', 'tail', 'grep', 'git', 'mkdir', 'cd', 'node', 'npm', 'npm install', 'npm start'];
+    const ALLOWED_COMMANDS = ['ls', 'pwd', 'whoami', 'date', 'echo', 'cat', 'head', 'tail', 'grep', 'git', 'mkdir', 'cd', 'node', 'npm', 'npm install', 'npm start', 'install'];
 
     socket.on("terminal:input", async (data: string) => {
       const command = data.trim();
@@ -411,6 +411,73 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       if (cmd === 'help') {
         socket.emit("terminal:output", `\r\nAvailable commands: ${ALLOWED_COMMANDS.join(', ')}, clear, help\r\n`);
+        return;
+      }
+
+      // Handle install command specially
+      if (cmd === 'install') {
+        try {
+          socket.emit("terminal:output", `\r\n$ npm install\r\n`);
+          socket.emit("terminal:output", `${'='.repeat(50)}\r\n`);
+
+          const botPath = path.join(ALLOWED_DIR, "Fzl-bot");
+          
+          // Check if already installed
+          const nodeModulesPath = path.join(botPath, "node_modules");
+          const hasNodeModules = await fs.stat(nodeModulesPath).then(() => true).catch(() => false);
+
+          if (hasNodeModules) {
+            socket.emit("terminal:output", `ℹ️  Dependencies already installed\r\n`);
+            socket.emit("terminal:output", `✓ Skipping npm install\r\n`);
+            socket.emit("terminal:output", `${'='.repeat(50)}\r\n`);
+            return;
+          }
+
+          socket.emit("terminal:output", `Starting npm install in ${botPath}...\r\n`);
+
+          const { execFile } = await import('child_process');
+          const execFileAsync = (cmd: string, args: string[], opts: any) => {
+            return new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
+              const child = execFile(cmd, args, opts);
+              let stdout = '';
+              let stderr = '';
+
+              child.stdout?.on('data', (data) => {
+                stdout += data;
+                socket.emit("terminal:output", data.toString());
+              });
+
+              child.stderr?.on('data', (data) => {
+                stderr += data;
+                socket.emit("terminal:output", data.toString());
+              });
+
+              child.on('close', (code) => {
+                if (code === 0) {
+                  resolve({ stdout, stderr });
+                } else {
+                  reject(new Error(`npm install failed with code ${code}`));
+                }
+              });
+
+              child.on('error', (error) => {
+                reject(error);
+              });
+            });
+          };
+
+          await execFileAsync('npm', ['install'], {
+            cwd: botPath,
+            maxBuffer: 10 * 1024 * 1024,
+            timeout: 300000 // 5 minutes
+          });
+
+          socket.emit("terminal:output", `\r\n${'='.repeat(50)}\r\n`);
+          socket.emit("terminal:output", `✓ npm install completed successfully!\r\n`);
+          socket.emit("terminal:output", `${'='.repeat(50)}\r\n`);
+        } catch (error: any) {
+          socket.emit("terminal:output", `\r\n❌ Error: ${error.message}\r\n`);
+        }
         return;
       }
 
