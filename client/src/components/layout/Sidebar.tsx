@@ -22,8 +22,7 @@ export function Sidebar() {
             const isActive = location === item.path;
             
             return (
-              <Link key={item.path} href={item.path}>
-                <a className={cn(
+              <Link key={item.path} href={item.path} className={cn(
                   "group flex items-center rounded-md px-3 py-2.5 text-sm font-medium transition-all duration-200",
                   isActive 
                     ? "bg-primary/10 text-primary shadow-[0_0_10px_rgba(0,229,255,0.2)] border border-primary/20" 
@@ -31,7 +30,6 @@ export function Sidebar() {
                 )}>
                   <Icon className={cn("mr-3 h-5 w-5 transition-colors", isActive ? "text-primary" : "text-muted-foreground group-hover:text-foreground")} />
                   {item.label}
-                </a>
               </Link>
             );
           })}
@@ -48,11 +46,9 @@ export function Sidebar() {
             </div>
           </div>
           
-          <Link href="/">
-            <a className="flex w-full items-center justify-center rounded-md border border-border bg-background px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive hover:border-destructive/50">
+          <Link href="/" className="flex w-full items-center justify-center rounded-md border border-border bg-background px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive hover:border-destructive/50">
               <LogOut className="mr-2 h-4 w-4" />
               Logout
-            </a>
           </Link>
           
           <div className="mt-4 text-center">
